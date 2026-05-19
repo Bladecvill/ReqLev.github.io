@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Perfil — ReqLev</title>
+  <link rel="stylesheet" href="css/home.css">
+  <script src="https://unpkg.com/@phosphor-icons/web"></script>
+  <style>
+    .perfil-card {
+      background: var(--bg-tertiary);
+      border-radius: 1rem;
+      padding: 2.5rem;
+      max-width: 480px;
+      display: flex;
+      flex-direction: column;
+      gap: 1.5rem;
+    }
+    .perfil-avatar {
+      width: 80px; height: 80px;
+      border-radius: 50%;
+      background: var(--accent);
+      display: flex; align-items: center; justify-content: center;
+      font-size: 2rem; font-weight: 700; color: #fff;
+    }
+    .perfil-info { display: flex; flex-direction: column; gap: 0.4rem; }
+    .perfil-info span { font-size: 0.8rem; color: var(--text-muted); }
+    .perfil-info p { font-size: 1rem; font-weight: 600; }
+    .badge-perfil {
+      display: inline-block;
+      padding: 0.2rem 0.75rem;
+      border-radius: 2rem;
+      font-size: 0.78rem;
+      font-weight: 700;
+    }
+    .badge-perfil.analista {
+      background: #fd5c2133;
+      color: var(--accent);
+    }
+    .badge-perfil.cliente {
+      background: #005eff33;
+      color: var(--accent-btn);
+    }
+    .btn-logout {
+      display: flex; align-items: center; gap: 0.5rem;
+      padding: 0.75rem 1.25rem;
+      border-radius: 0.75rem;
+      background: transparent;
+      border: 2px solid #ef4444;
+      color: #ef4444;
+      font-family: inherit; font-size: 0.9rem; font-weight: 600;
+      cursor: pointer;
+      transition: background 200ms;
+      width: fit-content;
+    }
+    .btn-logout:hover { background: #ef444422; }
+  </style>
+</head>
+<body>
+  <aside>
+   <img src="assets/logoPI.png" alt="Logo ReqLev">
+    <nav>
+      <a href="projetos.html"><i class="ph-bold ph-stack"></i><p>Projetos</p></a>
+      <a href="compartilhados.html"><i class="ph-bold ph-share-network"></i><p>Compartilhados</p></a>
+      <a href="perfil.html" class="active"><i class="ph-bold ph-user"></i><p>Perfil</p></a>
+      <a href="configuracoes.html"><i class="ph-bold ph-gear-six"></i><p>Configurações</p></a>
+    </nav>
+  </aside>
+
+  <main style="grid-template-rows: 1fr; align-items: start;">
+    <div class="perfil-card">
+      <div class="perfil-avatar" id="avatarLetra">?</div>
+      <div class="perfil-info">
+        <span>Nome</span>
+        <p id="nomeUsuario">—</p>
+      </div>
+      <div class="perfil-info">
+        <span>Email</span>
+        <p id="emailUsuario">—</p>
+      </div>
+      <div class="perfil-info">
+        <span>Perfil</span>
+        <span id="tipoUsuario">—</span>
+      </div>
+      <button class="btn-logout" onclick="logout()">
+        <i class="ph ph-sign-out"></i> Sair da conta
+      </button>
+    </div>
+  </main>
+
+  <script src="js/utils.js"></script>
+  <script>
+    requireAuth();
+    const u = getUsuario();
+    if (u) {
+      document.getElementById('avatarLetra').textContent = u.nome_usuario.charAt(0).toUpperCase();
+      document.getElementById('nomeUsuario').textContent  = u.nome_usuario;
+      document.getElementById('emailUsuario').textContent = u.email;
+      const badge = document.getElementById('tipoUsuario');
+      badge.textContent = u.tipo_perfil;
+      badge.classList.add('badge-perfil');
+      if (u.tipo_perfil === 'Analista') badge.classList.add('analista');
+      else if (u.tipo_perfil === 'Cliente') badge.classList.add('cliente');
+    }
+    function logout() {
+      sessionStorage.removeItem('usuario');
+      window.location.href = 'index.html';
+    }
+  </script>
+</body>
+</html>

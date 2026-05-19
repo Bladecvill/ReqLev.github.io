@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Compartilhados — ReqLev</title>
+  <link rel="stylesheet" href="css/home.css">
+  <script src="https://unpkg.com/@phosphor-icons/web"></script>
+</head>
+<body>
+  <aside>
+    <img src="assets/logoPI.png" alt="Logo ReqLev">
+    <nav>
+      <a href="projetos.html"><i class="ph-bold ph-stack"></i><p>Projetos</p></a>
+      <a href="compartilhados.html" class="active"><i class="ph-bold ph-share-network"></i><p>Compartilhados</p></a>
+      <a href="perfil.html"><i class="ph-bold ph-user"></i><p>Perfil</p></a>
+      <a href="configuracoes.html"><i class="ph-bold ph-gear-six"></i><p>Configurações</p></a>
+    </nav>
+  </aside>
+
+  <main>
+    <nav>
+      <button class="primary" id="btnCompartilhar">
+        <i class="ph ph-share-network"></i> Compartilhar Projeto
+      </button>
+    </nav>
+
+    <section id="cardContainer">
+      <div class="empty-state">
+        <i class="ph ph-spinner"></i>
+        <p>Carregando projetos compartilhados...</p>
+      </div>
+    </section>
+  </main>
+
+  <div class="toast-container"></div>
+
+  <script src="js/api.js?v=2"></script>
+  <script src="js/utils.js"></script>
+  <script>
+    requireAuth();
+
+    const usuarioLogado = getUsuario();
+
+    function escapeHtml(str) {
+      if (!str) return '';
+      return str.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+    }
+
+    function renderCompartilhados(lista) {
+      const container = document.getElementById('cardContainer');
+      if (!lista.length) {
+        container.innerHTML = `
+          <div class="empty-state">
+            <i class="ph ph-share-network"></i>
+            <p>Nenhum projeto compartilhado com você ainda.</p>
+          </div>`;
+        return;
+      }
+      container.innerHTML = lista.map(c => `
+        <div class="card-item" data-id="${c.id_compartilhamento}">
+          <div class="card-header">
+            <h4>${escapeHtml(c.nome_projeto)}</h4>
+            <span class="status-badge ${c.status_projeto}">${statusLabel(c.status_projeto)}</span>
+          </div>
+          <div class="card-meta">
+            <i class="ph ph-calendar"></i>
+            <span>${c.data_criacao || ''}</span>
+          </div>
+          <div class="card-meta">
+            <i class="ph ph-list-checks"></i>
+            <span>${c.total_requisitos} requisito(s)</span>
+          </div>
+          <div class="card-body">
+            <p>${escapeHtml(c.descricao_projeto || 'Sem descrição.')}</p>
+          </div>
+          <div class="card-actions">
+            <button class="btn-view" onclick="verRequisitos(${c.id_projeto})">
+              <i class="ph ph-eye"></i> Ver Requisitos
+            </button>
+            <button class="btn-danger" onclick="remover(${c.id_compartilhamento})">
+              <i class="ph ph-x"></i>
+            </button>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    async function carregar() {
+      try {
+        const lista = await CompartilhamentosAPI.listar(usuarioLogado.id_usuario);
+        renderCompartilhados(lista);
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    }
+
+    function verRequisitos(idProjeto) {
+      window.location.href = `requisitos.html?projeto=${idProjeto}`;
+    }
+
+    async function remover(id) {
+      confirmDialog('Deseja remover o acesso a este projeto compartilhado?', async () => {
+        try {
+          await CompartilhamentosAPI.remover(id);
+          showToast('Compartilhamento removido.');
+          carregar();
+        } catch (err) {
+          showToast(err.message, 'error');
+        }
+      });
+    }
+
+    async function abrirModalCompartilhar() {
+      let projetos = [];
+      let usuarios = [];
+      try {
+        [projetos, usuarios] = await Promise.all([
+          ProjetosAPI.listar(),
+          UsuariosAPI.listar(),
+        ]);
+      } catch (err) {
+        showToast('Erro ao carregar dados.', 'error');
+        return;
+      }
+
+      const optProjetos = projetos.map(p =>
+        `<option value="${p.id_projeto}">${escapeHtml(p.nome_projeto)}</option>`
+      ).join('');
+
+      const outrosUsuarios = usuarios.filter(u => u.id_usuario !== usuarioLogado.id_usuario);
+      const optUsuarios = outrosUsuarios.map(u =>
+        `<option value="${u.id_usuario}">${escapeHtml(u.nome_usuario)} (${escapeHtml(u.tipo_perfil)})</option>`
+      ).join('');
+
+      if (!projetos.length) {
+        showToast('Nenhum projeto disponível para compartilhar.', 'error');
+        return;
+      }
+      if (!outrosUsuarios.length) {
+        showToast('Nenhum outro usuário cadastrado para compartilhar.', 'error');
+        return;
+      }
+
+      const html = `
+        <h3>Compartilhar Projeto</h3>
+        <div class="form-group">
+          <label>Projeto *</label>
+          <select id="sProjeto">${optProjetos}</select>
+        </div>
+        <div class="form-group">
+          <label>Usuário *</label>
+          <select id="sUsuario">${optUsuarios}</select>
+        </div>
+        <div class="modal-actions">
+          <button class="btn-cancel">Cancelar</button>
+          <button class="btn-confirm">Compartilhar</button>
+        </div>
+      `;
+
+      openModal(html, async (overlay) => {
+        const id_projeto = parseInt(document.getElementById('sProjeto').value);
+        const id_usuario = parseInt(document.getElementById('sUsuario').value);
+        try {
+          await CompartilhamentosAPI.criar({ id_projeto, id_usuario });
+          showToast('Projeto compartilhado com sucesso!');
+          overlay.remove();
+          carregar();
+        } catch (err) {
+          showToast(err.message, 'error');
+        }
+      });
+    }
+
+    document.getElementById('btnCompartilhar').addEventListener('click', abrirModalCompartilhar);
+
+    carregar();
+  </script>
+</body>
+</html>

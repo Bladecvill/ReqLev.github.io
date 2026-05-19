@@ -1,0 +1,431 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Requisitos — ReqLev</title>
+  <link rel="stylesheet" href="css/home.css">
+  <script src="https://unpkg.com/@phosphor-icons/web"></script>
+</head>
+<body>
+  <aside>
+   <img src="assets/logoPI.png" alt="Logo ReqLev">
+
+    <nav>
+      <a href="projetos.html">
+        <i class="ph-bold ph-stack"></i><p>Projetos</p>
+      </a>
+      <a href="compartilhados.html">
+        <i class="ph-bold ph-share-network"></i><p>Compartilhados</p>
+      </a>
+      <a href="perfil.html">
+        <i class="ph-bold ph-user"></i><p>Perfil</p>
+      </a>
+      <a href="configuracoes.html">
+        <i class="ph-bold ph-gear-six"></i><p>Configurações</p>
+      </a>
+    </nav>
+  </aside>
+
+  <main>
+    <nav>
+      <button id="btnVoltar" onclick="window.location.href='projetos.html'">
+        <i class="ph ph-arrow-left"></i> Voltar
+      </button>
+      <button class="primary" id="btnCriar">
+        <i class="ph ph-plus"></i> Novo Requisito
+      </button>
+      <button class="primary" id="btnGerarDoc" style="display:none">
+        <i class="ph ph-file-pdf"></i> Gerar Documentação
+      </button>
+      <button id="btnHistoricoDoc" style="display:none">
+        <i class="ph ph-clock-counter-clockwise"></i> Histórico de Docs
+      </button>
+      <div class="filter-bar" id="filterBar">
+        <button class="active" data-filter="todos">Todos</button>
+        <button data-filter="Funcional">Funcional</button>
+        <button data-filter="Nao_Funcional">Não Funcional</button>
+        <button data-filter="Pendente">Pendente</button>
+        <button data-filter="Aprovado">Aprovado</button>
+        <button data-filter="Negado">Negado</button>
+      </div>
+    </nav>
+
+    <section id="cardContainer">
+      <div class="empty-state">
+        <i class="ph ph-spinner"></i>
+        <p>Carregando requisitos...</p>
+      </div>
+    </section>
+  </main>
+
+  <div class="toast-container"></div>
+
+  <script src="js/api.js?v=2"></script>
+  <script src="js/utils.js"></script>
+  <script>
+    requireAuth();
+
+    const usuarioLogado = getUsuario();
+    const isAnalista = usuarioLogado?.tipo_perfil === 'Analista';
+    const isCliente = usuarioLogado?.tipo_perfil === 'Cliente';
+
+    const params    = new URLSearchParams(window.location.search);
+    const idProjeto = params.get('projeto');
+    if (!idProjeto) window.location.href = 'projetos.html';
+
+    let todosRequisitos = [];
+    let filtroAtual = 'todos';
+    let usuarios = [];
+
+    function escapeHtml(str) {
+      if (!str) return '';
+      return str.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+    }
+
+    function renderRequisitos(lista) {
+      const container = document.getElementById('cardContainer');
+      if (!lista.length) {
+        container.innerHTML = `
+          <div class="empty-state">
+            <i class="ph ph-file-dashed"></i>
+            <p>Nenhum requisito encontrado.</p>
+          </div>`;
+        return;
+      }
+      container.innerHTML = lista.map(r => `
+        <div class="card-item" data-id="${r.id_requisito}">
+          <div class="card-header">
+            <h4>${escapeHtml(r.titulo)}</h4>
+            <span class="status-badge ${r.tipo}">${statusLabel(r.tipo)}</span>
+          </div>
+          <div class="card-meta">
+            <i class="ph ph-check-circle"></i>
+            <span class="status-badge ${r.status_validacao}">${statusLabel(r.status_validacao)}</span>
+          </div>
+          <div class="card-meta">
+            <i class="ph ph-flag"></i>
+            <span class="status-badge prioridade-${r.prioridade}">${statusLabel(r.prioridade)}</span>
+          </div>
+          ${r.nome_autor ? `
+          <div class="card-meta">
+            <i class="ph ph-user"></i>
+            <span>${escapeHtml(r.nome_autor)}</span>
+          </div>` : ''}
+          <div class="card-body">
+            <p>${escapeHtml(r.descricao || 'Sem descrição.')}</p>
+          </div>
+          <div class="card-actions">
+            ${isCliente ? `
+            <button class="btn-edit" onclick="abrirValidacao(${r.id_requisito})">
+              <i class="ph ph-check-square"></i> Validar
+            </button>` : ''}
+            ${isAnalista ? `
+            <button class="btn-edit" onclick="abrirEdicao(${r.id_requisito})">
+              <i class="ph ph-pencil"></i> Editar
+            </button>
+            <button class="btn-view" onclick="abrirFeedbacks(${r.id_requisito})">
+              <i class="ph ph-chat-circle-text"></i> Ver Feedbacks
+            </button>
+            <button class="btn-danger" onclick="confirmarExclusao(${r.id_requisito}, '${escapeHtml(r.titulo)}')">
+              <i class="ph ph-trash"></i>
+            </button>` : ''}
+          </div>
+        </div>
+      `).join('');
+    }
+
+    async function carregarRequisitos() {
+      try {
+        todosRequisitos = await RequisitosAPI.listar(idProjeto);
+        aplicarFiltro();
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    }
+
+    function aplicarFiltro() {
+      const filtrados = filtroAtual === 'todos'
+        ? todosRequisitos
+        : todosRequisitos.filter(r => r.tipo === filtroAtual || r.status_validacao === filtroAtual);
+      renderRequisitos(filtrados);
+    }
+
+    document.getElementById('filterBar').addEventListener('click', (e) => {
+      const btn = e.target.closest('button[data-filter]');
+      if (!btn) return;
+      document.querySelectorAll('.filter-bar button').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      filtroAtual = btn.dataset.filter;
+      aplicarFiltro();
+    });
+
+    function buildModal(req = null) {
+      const isEdit = !!req;
+      const optUsuarios = usuarios.map(u =>
+        `<option value="${u.id_usuario}" ${isEdit && req.id_usuario_autor === u.id_usuario ? 'selected' : ''}>${escapeHtml(u.nome_usuario)}</option>`
+      ).join('');
+
+      return `
+        <h3>${isEdit ? 'Editar Requisito' : 'Novo Requisito'}</h3>
+        <div class="form-group">
+          <label>Título *</label>
+          <input type="text" id="mTitulo" maxlength="60" placeholder="Ex: Tela de Login"
+                 value="${isEdit ? escapeHtml(req.titulo) : ''}">
+        </div>
+        <div class="form-group">
+          <label>Descrição</label>
+          <textarea id="mDesc" rows="3" maxlength="200" placeholder="Descreva o requisito...">${isEdit ? escapeHtml(req.descricao || '') : ''}</textarea>
+        </div>
+        <div class="form-group">
+          <label>Tipo *</label>
+          <select id="mTipo">
+            <option value="Funcional"    ${!isEdit || req.tipo === 'Funcional'    ? 'selected' : ''}>Funcional</option>
+            <option value="Nao_Funcional" ${isEdit && req.tipo === 'Nao_Funcional' ? 'selected' : ''}>Não Funcional</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label>Prioridade *</label>
+          <select id="mPrioridade">
+            <option value="Alta"  ${isEdit && req.prioridade === 'Alta'  ? 'selected' : ''}>Alta</option>
+            <option value="Media" ${!isEdit || req.prioridade === 'Media' ? 'selected' : ''}>Média</option>
+            <option value="Baixa" ${isEdit && req.prioridade === 'Baixa' ? 'selected' : ''}>Baixa</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label>Status de Validação</label>
+          <select id="mStatus">
+            <option value="Pendente" ${!isEdit || req.status_validacao === 'Pendente' ? 'selected' : ''}>Pendente</option>
+            <option value="Aprovado" ${isEdit && req.status_validacao === 'Aprovado' ? 'selected' : ''}>Aprovado</option>
+            <option value="Negado"   ${isEdit && req.status_validacao === 'Negado'   ? 'selected' : ''}>Negado</option>
+          </select>
+        </div>
+        ${usuarios.length ? `
+        <div class="form-group">
+          <label>Autor</label>
+          <select id="mAutor">
+            <option value="">— Nenhum —</option>
+            ${optUsuarios}
+          </select>
+        </div>` : ''}
+        <div class="modal-actions">
+          <button class="btn-cancel">Cancelar</button>
+          <button class="btn-confirm">${isEdit ? 'Salvar' : 'Criar'}</button>
+        </div>
+      `;
+    }
+
+    function abrirModal(req = null) {
+      const isEdit = !!req;
+      openModal(buildModal(req), async (overlay) => {
+        const titulo      = document.getElementById('mTitulo').value.trim();
+        const desc        = document.getElementById('mDesc').value.trim();
+        const tipo        = document.getElementById('mTipo').value;
+        const prioridade  = document.getElementById('mPrioridade').value;
+        const status      = document.getElementById('mStatus').value;
+        const autorEl     = document.getElementById('mAutor');
+        const autor       = autorEl ? (autorEl.value || null) : null;
+
+        if (!titulo) { showToast('Título é obrigatório.', 'error'); return; }
+
+        const dados = {
+          titulo, descricao: desc, tipo, prioridade,
+          status_validacao: status,
+          id_projeto: parseInt(idProjeto),
+          id_usuario_autor: autor ? parseInt(autor) : null,
+        };
+
+        try {
+          if (isEdit) {
+            await RequisitosAPI.editar(req.id_requisito, dados);
+            showToast('Requisito atualizado!');
+          } else {
+            await RequisitosAPI.criar(dados);
+            showToast('Requisito criado!');
+          }
+          overlay.remove();
+          carregarRequisitos();
+        } catch (err) {
+          showToast(err.message, 'error');
+        }
+      });
+    }
+
+    function abrirEdicao(id) {
+      const req = todosRequisitos.find(r => r.id_requisito === id);
+      if (req) abrirModal(req);
+    }
+
+    function confirmarExclusao(id, titulo) {
+      confirmDialog(`Deseja excluir o requisito "<strong>${escapeHtml(titulo)}</strong>"?`, async () => {
+        try {
+          await RequisitosAPI.excluir(id);
+          showToast('Requisito excluído.');
+          carregarRequisitos();
+        } catch (err) {
+          showToast(err.message, 'error');
+        }
+      });
+    }
+
+    function abrirValidacao(idRequisito) {
+      const req = todosRequisitos.find(r => r.id_requisito === idRequisito);
+      const tituloReq = req ? escapeHtml(req.titulo) : '';
+      const html = `
+        <h3>Validar requisito</h3>
+        <p style="color:var(--text-muted);font-size:0.9rem;margin-bottom:1rem;">${tituloReq}</p>
+        <div class="form-group">
+          <label>Decisão *</label>
+          <select id="vDecisao">
+            <option value="Aprovado">Aprovado</option>
+            <option value="Solicitar_Ajuste">Solicitar Ajuste</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label>Comentário *</label>
+          <textarea id="vComentario" rows="4" maxlength="200" placeholder="Descreva o feedback..."></textarea>
+        </div>
+        <div class="modal-actions">
+          <button class="btn-cancel">Cancelar</button>
+          <button class="btn-confirm">Enviar</button>
+        </div>
+      `;
+      openModal(html, async (overlay) => {
+        const decisao = document.getElementById('vDecisao').value;
+        const comentario = document.getElementById('vComentario').value.trim();
+        if (!comentario) {
+          showToast('Comentário é obrigatório.', 'error');
+          return;
+        }
+        try {
+          await ValidacoesAPI.criar({
+            id_requisito: idRequisito,
+            id_usuario_cliente: usuarioLogado.id_usuario,
+            decisao,
+            comentario,
+          });
+          showToast('Validação registrada!');
+          overlay.remove();
+          carregarRequisitos();
+        } catch (err) {
+          showToast(err.message, 'error');
+        }
+      });
+    }
+
+    async function abrirFeedbacks(idRequisito) {
+      try {
+        const lista = await ValidacoesAPI.listar(idRequisito);
+        if (!lista.length) {
+          const htmlVazio = `
+            <h3>Feedbacks</h3>
+            <p style="color:var(--text-muted);">Nenhum feedback registrado para este requisito.</p>
+            <div class="modal-actions">
+              <button class="btn-cancel">Fechar</button>
+            </div>`;
+          openModal(htmlVazio, null);
+          return;
+        }
+        const itens = lista.map(f => `
+          <div style="border:1px solid var(--border);border-radius:0.75rem;padding:1rem;margin-bottom:0.75rem;background:var(--bg-secondary);">
+            <div style="display:flex;justify-content:space-between;gap:0.5rem;flex-wrap:wrap;margin-bottom:0.35rem;">
+              <strong>${escapeHtml(statusLabel(f.decisao))}</strong>
+              <span style="color:var(--text-muted);font-size:0.85rem;">${escapeHtml(f.data_hora || '')}</span>
+            </div>
+            ${f.nome_cliente ? `<p style="font-size:0.85rem;color:var(--text-muted);margin-bottom:0.35rem;">${escapeHtml(f.nome_cliente)}</p>` : ''}
+            <p style="white-space:pre-wrap;">${escapeHtml(f.comentario || '')}</p>
+          </div>
+        `).join('');
+        const html = `
+          <h3>Histórico de feedbacks</h3>
+          <div style="max-height:60vh;overflow-y:auto;">${itens}</div>
+          <div class="modal-actions">
+            <button class="btn-cancel">Fechar</button>
+          </div>`;
+        openModal(html, null);
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    }
+
+    async function abrirHistoricoDocumentacao() {
+      try {
+        const lista = await DocumentacaoAPI.listar(parseInt(idProjeto, 10));
+        if (!lista.length) {
+          openModal(`
+            <h3>Histórico de documentação</h3>
+            <p style="color:var(--text-muted);">Nenhum documento gerado ainda.</p>
+            <div class="modal-actions">
+              <button class="btn-cancel">Fechar</button>
+            </div>`, null);
+          return;
+        }
+        const linhas = lista.map(d => `
+          <tr>
+            <td style="padding:0.5rem 0.75rem;"><strong>${escapeHtml(d.versao)}</strong></td>
+            <td style="padding:0.5rem 0.75rem;color:var(--text-muted);">${escapeHtml(d.data_geracao || '')}</td>
+          </tr>
+        `).join('');
+        openModal(`
+          <h3>Histórico de documentação</h3>
+          <table style="width:100%;border-collapse:collapse;margin-top:0.5rem;">
+            <thead>
+              <tr style="text-align:left;border-bottom:1px solid var(--border);">
+                <th style="padding:0.5rem 0.75rem;">Versão</th>
+                <th style="padding:0.5rem 0.75rem;">Data</th>
+              </tr>
+            </thead>
+            <tbody>${linhas}</tbody>
+          </table>
+          <div class="modal-actions">
+            <button class="btn-cancel">Fechar</button>
+          </div>`, null);
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    }
+
+    async function gerarDocumentacaoPdf() {
+      try {
+        const blob = await DocumentacaoAPI.gerar(parseInt(idProjeto, 10));
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `projeto_${idProjeto}_documentacao.pdf`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        URL.revokeObjectURL(url);
+        showToast('Documentação gerada e baixada.');
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    }
+
+    if (isAnalista) {
+      document.getElementById('btnCriar').addEventListener('click', () => abrirModal());
+      const bDoc = document.getElementById('btnGerarDoc');
+      const bHist = document.getElementById('btnHistoricoDoc');
+      bDoc.style.display = 'flex';
+      bHist.style.display = 'flex';
+      bDoc.addEventListener('click', () => { gerarDocumentacaoPdf(); });
+      bHist.addEventListener('click', () => { abrirHistoricoDocumentacao(); });
+    } else if (!isCliente) {
+      document.getElementById('btnCriar').addEventListener('click', () => abrirModal());
+    }
+
+    if (isCliente) {
+      document.getElementById('btnCriar').style.display = 'none';
+    }
+
+    // Botão "Voltar" com estilo de nav
+    document.getElementById('btnVoltar').style.cssText =
+      'display:flex;align-items:center;gap:0.5rem;padding:0.75rem 1rem;border-radius:1rem;background:var(--bg-tertiary);color:var(--text-primary);font-family:inherit;font-size:1rem;cursor:pointer;border:none;transition:background 200ms;';
+
+    (async () => {
+      try { usuarios = await UsuariosAPI.listar(); } catch (_) {}
+      await carregarRequisitos();
+    })();
+  </script>
+</body>
+</html>

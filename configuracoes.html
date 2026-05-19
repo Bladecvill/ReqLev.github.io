@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Configurações — ReqLev</title>
+  <link rel="stylesheet" href="css/home.css">
+  <script src="https://unpkg.com/@phosphor-icons/web"></script>
+  <style>
+    .config-section {
+      background: var(--bg-tertiary);
+      border-radius: 1rem;
+      padding: 2rem;
+      max-width: 520px;
+      display: flex;
+      flex-direction: column;
+      gap: 1.5rem;
+    }
+    .config-section h3 { font-size: 1.1rem; font-weight: 700; }
+    .config-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1rem;
+      padding-bottom: 1rem;
+      border-bottom: 1px solid var(--border);
+    }
+    .config-row:last-child { border-bottom: none; padding-bottom: 0; }
+    .config-row div { display: flex; flex-direction: column; gap: 0.2rem; }
+    .config-row p   { font-size: 0.95rem; font-weight: 600; }
+    .config-row span { font-size: 0.8rem; color: var(--text-muted); }
+    .toggle {
+      position: relative; width: 44px; height: 24px;
+      background: var(--border); border-radius: 99px;
+      cursor: pointer; transition: background 250ms;
+      flex-shrink: 0; border: none;
+    }
+    .toggle::after {
+      content: ''; position: absolute;
+      top: 3px; left: 3px;
+      width: 18px; height: 18px;
+      border-radius: 50%; background: #fff;
+      transition: transform 250ms;
+    }
+    .toggle.on { background: var(--accent); }
+    .toggle.on::after { transform: translateX(20px); }
+    .api-url {
+      background: var(--bg-secondary);
+      border: 2px solid var(--border);
+      color: var(--text-muted);
+      font-family: monospace;
+      font-size: 0.85rem;
+      padding: 0.6rem 0.9rem;
+      border-radius: 0.5rem;
+      width: 100%;
+      outline: none;
+    }
+  </style>
+</head>
+<body>
+  <aside>
+    <img src="assets/logoPI.png" alt="Logo ReqLev">
+    <nav>
+      <a href="projetos.html"><i class="ph-bold ph-stack"></i><p>Projetos</p></a>
+      <a href="compartilhados.html"><i class="ph-bold ph-share-network"></i><p>Compartilhados</p></a>
+      <a href="perfil.html"><i class="ph-bold ph-user"></i><p>Perfil</p></a>
+      <a href="configuracoes.html" class="active"><i class="ph-bold ph-gear-six"></i><p>Configurações</p></a>
+    </nav>
+  </aside>
+
+  <main style="grid-template-rows: 1fr; align-items: start;">
+    <div class="config-section">
+      <h3>Configurações do Sistema</h3>
+
+      <div class="config-row">
+        <div>
+          <p>URL da API</p>
+          <span>Endereço do backend Flask</span>
+        </div>
+      </div>
+      <input class="api-url" id="apiUrl" value="http://localhost:5000/api" readonly>
+
+      <div class="config-row">
+        <div>
+          <p>Confirmação ao excluir</p>
+          <span>Exibir diálogo antes de deletar</span>
+        </div>
+        <button class="toggle on" id="toggleConfirm" onclick="this.classList.toggle('on')"></button>
+      </div>
+
+      <div class="config-row">
+        <div>
+          <p>Versão</p>
+          <span>ReqLev v1.0.0</span>
+        </div>
+        <span style="font-size:0.8rem; color: var(--accent); font-weight:700;">Estável</span>
+      </div>
+    </div>
+  </main>
+
+  <script src="js/utils.js"></script>
+  <script>requireAuth();</script>
+</body>
+</html>

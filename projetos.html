@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Projetos — ReqLev</title>
+  <link rel="stylesheet" href="css/home.css">
+  <script src="https://unpkg.com/@phosphor-icons/web"></script>
+</head>
+<body>
+  <aside>
+    <!-- Logo: substitua o SVG por <img src="assets/logoPI.png" alt="Logo ReqLev"> se tiver o arquivo -->
+    <img src="assets/logoPI.png" alt="Logo ReqLev">
+
+    <nav>
+      <a href="projetos.html" class="active">
+        <i class="ph-bold ph-stack"></i><p>Projetos</p>
+      </a>
+      <a href="compartilhados.html">
+        <i class="ph-bold ph-share-network"></i><p>Compartilhados</p>
+      </a>
+      <a href="perfil.html">
+        <i class="ph-bold ph-user"></i><p>Perfil</p>
+      </a>
+      <a href="configuracoes.html">
+        <i class="ph-bold ph-gear-six"></i><p>Configurações</p>
+      </a>
+    </nav>
+  </aside>
+
+  <main>
+    <nav>
+      <button class="primary" id="btnCriar">
+        <i class="ph ph-plus"></i> Criar Projeto
+      </button>
+      <div class="filter-bar" id="filterBar">
+        <button class="active" data-filter="todos">Todos</button>
+        <button data-filter="Em_Andamento">Em Andamento</button>
+        <button data-filter="Finalizado">Finalizado</button>
+      </div>
+    </nav>
+
+    <section id="cardContainer">
+      <div class="empty-state">
+        <i class="ph ph-spinner"></i>
+        <p>Carregando projetos...</p>
+      </div>
+    </section>
+  </main>
+
+  <div class="toast-container"></div>
+
+  <script src="js/api.js"></script>
+  <script src="js/utils.js"></script>
+  <script>
+    requireAuth();
+
+    const usuarioLogado = getUsuario();
+    const isCliente = usuarioLogado?.tipo_perfil === 'Cliente';
+
+    let todosProjetos = [];
+    let filtroAtual = 'todos';
+
+    function escapeHtml(str) {
+      if (!str) return '';
+      return str.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+    }
+
+    function renderProjetos(projetos) {
+      const container = document.getElementById('cardContainer');
+      if (!projetos.length) {
+        container.innerHTML = `
+          <div class="empty-state">
+            <i class="ph ph-folder-open"></i>
+            <p>Nenhum projeto encontrado.</p>
+          </div>`;
+        return;
+      }
+      container.innerHTML = projetos.map(p => `
+        <div class="card-item" data-id="${p.id_projeto}">
+          <div class="card-header">
+            <h4>${escapeHtml(p.nome_projeto)}</h4>
+            <span class="status-badge ${p.status}">${statusLabel(p.status)}</span>
+          </div>
+          <div class="card-meta">
+            <i class="ph ph-calendar"></i>
+            <span>${p.data_criacao || ''}</span>
+          </div>
+          <div class="card-meta">
+            <i class="ph ph-list-checks"></i>
+            <span>${p.total_requisitos} requisito(s)</span>
+          </div>
+          ${p.nome_gerente ? `
+          <div class="card-meta">
+            <i class="ph ph-user"></i>
+            <span>${escapeHtml(p.nome_gerente)}</span>
+          </div>` : ''}
+          <div class="card-body">
+            <p>${escapeHtml(p.descricao || 'Sem descrição.')}</p>
+          </div>
+          <div class="card-actions">
+            ${isCliente ? '' : `
+            <button class="btn-edit" onclick="abrirEdicao(${p.id_projeto})">
+              <i class="ph ph-pencil"></i> Editar
+            </button>`}
+            <button class="btn-view" onclick="verRequisitos(${p.id_projeto})">
+              <i class="ph ph-eye"></i> Ver Mais
+            </button>
+            ${isCliente ? '' : `
+            <button class="btn-danger" onclick="confirmarExclusao(${p.id_projeto}, '${escapeHtml(p.nome_projeto)}')">
+              <i class="ph ph-trash"></i>
+            </button>`}
+          </div>
+        </div>
+      `).join('');
+    }
+
+    async function carregarProjetos() {
+      try {
+        todosProjetos = await ProjetosAPI.listar();
+        aplicarFiltro();
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    }
+
+    function aplicarFiltro() {
+      const filtrados = filtroAtual === 'todos'
+        ? todosProjetos
+        : todosProjetos.filter(p => p.status === filtroAtual);
+      renderProjetos(filtrados);
+    }
+
+    document.getElementById('filterBar').addEventListener('click', (e) => {
+      const btn = e.target.closest('button[data-filter]');
+      if (!btn) return;
+      document.querySelectorAll('.filter-bar button').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      filtroAtual = btn.dataset.filter;
+      aplicarFiltro();
+    });
+
+    function abrirModal(projeto = null) {
+      const isEdit = !!projeto;
+      const html = `
+        <h3>${isEdit ? 'Editar Projeto' : 'Novo Projeto'}</h3>
+        <div class="form-group">
+          <label>Nome do projeto *</label>
+          <input type="text" id="mNome" maxlength="60" placeholder="Ex: App de Entregas"
+                 value="${isEdit ? escapeHtml(projeto.nome_projeto) : ''}">
+        </div>
+        <div class="form-group">
+          <label>Descrição</label>
+          <textarea id="mDesc" rows="3" placeholder="Descreva o projeto...">${isEdit ? escapeHtml(projeto.descricao || '') : ''}</textarea>
+        </div>
+        <div class="form-group">
+          <label>Status</label>
+          <select id="mStatus">
+            <option value="Em_Andamento" ${!isEdit || projeto.status === 'Em_Andamento' ? 'selected' : ''}>Em Andamento</option>
+            <option value="Finalizado"   ${isEdit && projeto.status === 'Finalizado'    ? 'selected' : ''}>Finalizado</option>
+          </select>
+        </div>
+        <div class="modal-actions">
+          <button class="btn-cancel">Cancelar</button>
+          <button class="btn-confirm">${isEdit ? 'Salvar' : 'Criar'}</button>
+        </div>
+      `;
+      openModal(html, async (overlay) => {
+        const nome   = document.getElementById('mNome').value.trim();
+        const desc   = document.getElementById('mDesc').value.trim();
+        const status = document.getElementById('mStatus').value;
+        if (!nome) { showToast('Nome é obrigatório.', 'error'); return; }
+        const usuario = getUsuario();
+        const dados = { nome_projeto: nome, descricao: desc, status, id_usuario_gerente: usuario?.id_usuario };
+        try {
+          if (isEdit) {
+            await ProjetosAPI.editar(projeto.id_projeto, dados);
+            showToast('Projeto atualizado!');
+          } else {
+            await ProjetosAPI.criar(dados);
+            showToast('Projeto criado!');
+          }
+          overlay.remove();
+          carregarProjetos();
+        } catch (err) {
+          showToast(err.message, 'error');
+        }
+      });
+    }
+
+    async function abrirEdicao(id) {
+      try {
+        const projeto = await ProjetosAPI.obter(id);
+        abrirModal(projeto);
+      } catch (err) {
+        showToast('Erro ao carregar projeto.', 'error');
+      }
+    }
+
+    function confirmarExclusao(id, nome) {
+      confirmDialog(`Deseja excluir o projeto "<strong>${escapeHtml(nome)}</strong>"? Todos os requisitos serão apagados.`, async () => {
+        try {
+          await ProjetosAPI.excluir(id);
+          showToast('Projeto excluído.');
+          carregarProjetos();
+        } catch (err) {
+          showToast(err.message, 'error');
+        }
+      });
+    }
+
+    function verRequisitos(id) {
+      window.location.href = `requisitos.html?projeto=${id}`;
+    }
+
+    const btnCriar = document.getElementById('btnCriar');
+    if (isCliente) {
+      btnCriar.style.display = 'none';
+    } else {
+      btnCriar.addEventListener('click', () => abrirModal());
+    }
+    carregarProjetos();
+  </script>
+</body>
+</html>
